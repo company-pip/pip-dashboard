@@ -145,18 +145,32 @@ const FALLBACK_PERIOD_LABEL = '第六期 11月';
 const NO_SETTINGS_LABEL = '（尚未設定期別，請確認已部署新版 Code.gs 並建立 SETTINGS 分頁）';
 
 // ── 業務分區（Google Sheet 沒有「區域」概念，這塊仍固定在前端維護，
-//    新增/離職業務時，手動改這裡的名字清單即可）──
-const REGIONS = [
+//    新增業務時，手動改這裡的名字清單即可）──
+//    【已改】暫停/離職業務不用改這裡：在 Google Sheet 的 USER_MAP 把「啟用」改成 FALSE，
+//    dashboard 會自動把他從名單、人數、人均裡拿掉；改回 TRUE 就會再出現。
+const ALL_REGIONS = [
   { label: '北區', names: ['張田裕','劉自強','楊承舜','顏廷樨'] },
   { label: '中區', names: ['陳峰毓','林恩霆','劉庭妤'] },
   { label: '南區', names: ['范振軒','黃敬凱'] },
 ];
-const NAMES = REGIONS.flatMap(r => r.names);
 const REGION_COLORS = { '北區':'#2e7d32', '中區':'#388e3c', '南區':'#1b5e20' };
-const COLORS = NAMES.map(n => {
-  const r = REGIONS.find(rg => rg.names.includes(n));
-  return r ? REGION_COLORS[r.label] : '#2e7d32';
-});
+let REGIONS = ALL_REGIONS;
+let NAMES = [];
+let COLORS = [];
+
+// 依後端傳來的停用名單，重新算出要顯示的分區、名單、顏色
+function applyDisabledNames(disabled) {
+  const off = new Set(disabled || []);
+  REGIONS = ALL_REGIONS
+    .map(r => ({ label: r.label, names: r.names.filter(n => !off.has(n)) }))
+    .filter(r => r.names.length);
+  NAMES = REGIONS.flatMap(r => r.names);
+  COLORS = NAMES.map(n => {
+    const r = REGIONS.find(rg => rg.names.includes(n));
+    return r ? REGION_COLORS[r.label] : '#2e7d32';
+  });
+}
+applyDisabledNames([]);
 
 let METRICS = FALLBACK_FIELD_CONFIG;
 let RAW = FALLBACK_RAW;
@@ -183,6 +197,7 @@ async function loadData() {
     if (json.raw && json.fieldConfig) {
       RAW = json.raw;
       TARGETS = json.targets || {};
+      applyDisabledNames(json.disabledNames); // 【新增】USER_MAP 啟用=FALSE 的業務不顯示
       METRICS = json.fieldConfig.length ? json.fieldConfig : FALLBACK_FIELD_CONFIG;
       PERIOD_LABEL = (json.settings && json.settings.periodLabel) ? json.settings.periodLabel : NO_SETTINGS_LABEL;
       document.getElementById('topbarSub').textContent = 'DASHBOARD · ' + PERIOD_LABEL;
@@ -199,6 +214,7 @@ async function loadData() {
 
 function useFallback(reason) {
   RAW = FALLBACK_RAW; TARGETS = FALLBACK_TARGETS; METRICS = FALLBACK_FIELD_CONFIG;
+  applyDisabledNames([]);
   PERIOD_LABEL = FALLBACK_PERIOD_LABEL;
   if (!activeMetric) activeMetric = METRICS[0].key;
   document.getElementById('topbarSub').textContent = 'DASHBOARD · ' + PERIOD_LABEL;
